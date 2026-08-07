@@ -106,7 +106,7 @@ class ETLUtils:
         if (os.path.exists(file)):
             toReturn = pd.read_excel(file, sheetname)
             toReturn = toReturn.dropna(
-                axis=0, how='all', thresh=None, subset=None, inplace=False)
+                axis=0, how='all', subset=None, inplace=False)
             return toReturn
         else:
             raise Exception('File: {} does not exists'.format(file))
@@ -349,9 +349,19 @@ class ETLUtils:
     @staticmethod
     def convert_datetime(df):
         object_cols = [
-            col for col, col_type in df.dtypes.iteritems() if col_type == 'object']
-        df.loc[:, object_cols] = df[object_cols].apply(
-            pd.to_datetime, errors='ignore')
+            col for col, col_type in df.dtypes.items() if col_type == 'object']
+
+        def _maybe_to_datetime(series):
+            converted = pd.to_datetime(series, errors='coerce')
+            # Keep original values when conversion mostly fails (mixed/non-date objects).
+            if series.notna().sum() and converted.isna().sum() > series.isna().sum():
+                non_null = series.notna().sum()
+                newly_na = converted.isna().sum() - series.isna().sum()
+                if non_null and newly_na / non_null > 0.5:
+                    return series
+            return converted
+
+        df.loc[:, object_cols] = df[object_cols].apply(_maybe_to_datetime)
         return df
 
     @staticmethod
@@ -509,7 +519,7 @@ class ETLUtils:
                 dataFrame = ETLUtils.convert_datetime(dataFrame)
                 dataFrame = ETLUtils.format_dates(dataFrame)
             dataFrame.to_excel(writer, index=None, header=True, sheet_name=key)
-        writer.save()
+        writer.close()
 
     @staticmethod
     def get_snapshot(snapshot_dir, stream, column_mapping=None):
