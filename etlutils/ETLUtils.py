@@ -837,7 +837,7 @@ class ETLUtils:
         for column_name in columns:
             if column_name not in df:
                 continue
-            df.loc[:, column_name] = df[column_name].fillna("").astype(str).str.replace("\.0$", "")
+            df[column_name] = df[column_name].fillna("").astype(str).str.replace("\.0$", "")
 
     # Compares the input new dataframe with an existing dataframe and returns data that have atleast one change.
     @staticmethod
