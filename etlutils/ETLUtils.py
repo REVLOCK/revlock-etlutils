@@ -973,7 +973,7 @@ class ETLUtils:
             p = prior_df_2[comp_columns].reset_index(drop=True)
 
             # need to account for np.nan != np.nan returning True hence the expression after "$"     below
-            n['has_changed'] = ((n != p) & ~(n.isnull() & p.isnull())).any(1)
+            n['has_changed'] = ((n != p) & ~(n.isnull() & p.isnull())).any(axis=1)
 
             # Get all groups which have changed.
             changed_groups = n[n['has_changed']][group_key].drop_duplicates()
