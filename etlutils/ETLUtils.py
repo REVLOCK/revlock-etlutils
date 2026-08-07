@@ -353,7 +353,6 @@ class ETLUtils:
 
         def _maybe_to_datetime(series):
             converted = pd.to_datetime(series, errors='coerce')
-            # Keep original values when conversion mostly fails (mixed/non-date objects).
             if series.notna().sum() and converted.isna().sum() > series.isna().sum():
                 non_null = series.notna().sum()
                 newly_na = converted.isna().sum() - series.isna().sum()
@@ -361,16 +360,18 @@ class ETLUtils:
                     return series
             return converted
 
-        df.loc[:, object_cols] = df[object_cols].apply(_maybe_to_datetime)
+        for col in object_cols:
+            df[col] = _maybe_to_datetime(df[col])
         return df
 
     @staticmethod
     def format_dates(df, format='%Y-%m-%d'):
         date_cols = [
             column for column in df.columns if is_datetime(df[column])]
-        df.loc[:, date_cols] = df[date_cols].apply(
-            lambda x: x.dt.strftime(format).replace('NaT', ''))
+        for col in date_cols:
+            df[col] = df[col].dt.strftime(format).replace('NaT', '')
         return df
+
 
     @staticmethod
     def readRevlockDefaultRules(ruleFile):
