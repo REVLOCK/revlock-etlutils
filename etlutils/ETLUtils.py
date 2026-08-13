@@ -55,8 +55,12 @@ class ETLUtils:
     def convertDateStrToDateObject(dateStr, format='%Y-%m-%d'):
         if type(dateStr) != str:
             raise ValueError('Date is not in the String format')
-        toReturn = datetime.datetime.strptime(dateStr, format)
-        return toReturn
+        for fmt in (format, '%Y-%m-%d %H:%M:%S', '%Y-%m-%dT%H:%M:%S'):
+            try:
+                return datetime.datetime.strptime(dateStr, fmt)
+            except ValueError:
+                continue
+        return datetime.datetime.strptime(dateStr.split(' ')[0], '%Y-%m-%d')
 
     @staticmethod
     def convertStringToArray(strToConvert):
@@ -370,6 +374,31 @@ class ETLUtils:
             column for column in df.columns if is_datetime(df[column])]
         for col in date_cols:
             df[col] = df[col].dt.strftime(format).replace('NaT', '')
+        # pandas 2 / openpyxl can leave date-like values as:
+        # - int64/float64 nanosecond timestamps
+        # - object strings with an optional " 00:00:00" time component
+        for col in list(df.columns):
+            if col in date_cols:
+                continue
+            series = df[col]
+            if pd.api.types.is_integer_dtype(series) or pd.api.types.is_float_dtype(series):
+                non_null = series.dropna()
+                if non_null.empty:
+                    continue
+                sample = float(non_null.iloc[0])
+                if sample < 10**15:
+                    continue
+                converted = pd.to_datetime(series, errors='coerce')
+                df[col] = converted.dt.strftime(format).replace('NaT', '')
+            elif pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series):
+                non_null = series.dropna()
+                if non_null.empty:
+                    continue
+                sample = str(non_null.iloc[0])
+                if len(sample) >= 10 and sample[4:5] == '-' and sample[7:8] == '-':
+                    converted = pd.to_datetime(series, format='mixed', errors='coerce')
+                    if converted.notna().any():
+                        df[col] = converted.dt.strftime(format).replace('NaT', '')
         return df
 
 
@@ -587,7 +616,12 @@ class ETLUtils:
 
     @staticmethod
     def convertToDate(df, column_name):
-        return pd.to_datetime(df[column_name], utc=True).dt.tz_localize(None)
+        # pandas 2.2+ may infer a single day format then fail on mixed
+        # "YYYY-MM-DD" vs "YYYY-MM-DD 00:00:00" / Timestamp strings.
+        # Drop tz without normalize() so snapshot/change-detection equality
+        # stays aligned with prior (time-preserving) behavior.
+        parsed = pd.to_datetime(df[column_name], format="mixed", errors="coerce", utc=True)
+        return parsed.dt.tz_convert(None)
 
     @staticmethod
     def convertToNumber(df, column_name):
@@ -814,13 +848,20 @@ class ETLUtils:
     def ensure_same_dtypes(source, target):
         for column in source.columns:
             if column not in target:
-                target[column] = np.NaN
+                target[column] = np.nan
 
             source_dtype = source[column].dtypes.name
             target_dtype = target[column].dtypes.name
 
             if source[column].isnull().all():
-                source[column] = source[column].astype(target_dtype)
+                # numpy 2 / pandas 2: casting an all-null object column to int64 fails;
+                # seed numeric dtype then restore nulls (same pattern as lib_shared).
+                if target_dtype == 'int64' or target_dtype == 'float64':
+                    source[column] = 0
+                    source[column] = source[column].astype(target_dtype)
+                    source[column] = np.nan
+                else:
+                    source[column] = source[column].astype(target_dtype)
             else:
                 if source_dtype == 'object':
                     target[column] = target[column].where(target[column].isna(), target[column].astype(str))
