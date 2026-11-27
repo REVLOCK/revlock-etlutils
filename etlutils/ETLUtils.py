@@ -8,6 +8,7 @@ from datetime import timedelta
 from contextlib import suppress
 
 from pandas.api.types import is_datetime64_any_dtype as is_datetime
+from etlutils.date_columns import date_columns_for, format_date_column
 from dateutil.relativedelta import relativedelta
 
 import ast
@@ -369,36 +370,18 @@ class ETLUtils:
         return df
 
     @staticmethod
-    def format_dates(df, format='%Y-%m-%d'):
+    def format_dates(df, format='%Y-%m-%d', date_columns=None):
+        # Columns that already hold datetimes are written as YYYY-MM-DD.
         date_cols = [
             column for column in df.columns if is_datetime(df[column])]
         for col in date_cols:
             df[col] = df[col].dt.strftime(format).replace('NaT', '')
-        # pandas 2 / openpyxl can leave date-like values as:
-        # - int64/float64 nanosecond timestamps
-        # - object strings with an optional " 00:00:00" time component
-        for col in list(df.columns):
-            if col in date_cols:
-                continue
-            series = df[col]
-            if pd.api.types.is_integer_dtype(series) or pd.api.types.is_float_dtype(series):
-                non_null = series.dropna()
-                if non_null.empty:
-                    continue
-                sample = float(non_null.iloc[0])
-                if sample < 10**15:
-                    continue
-                converted = pd.to_datetime(series, errors='coerce')
-                df[col] = converted.dt.strftime(format).replace('NaT', '')
-            elif pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series):
-                non_null = series.dropna()
-                if non_null.empty:
-                    continue
-                sample = str(non_null.iloc[0])
-                if len(sample) >= 10 and sample[4:5] == '-' and sample[7:8] == '-':
-                    converted = pd.to_datetime(series, format='mixed', errors='coerce')
-                    if converted.notna().any():
-                        df[col] = converted.dt.strftime(format).replace('NaT', '')
+        # Known date columns held as text: format each value on its own and keep any value that is
+        # not an ISO date. Never guess date columns from the data: the guess blanked whole name and
+        # ID columns when their first value looked like a date (ECSAPP-161389).
+        for col in date_columns or []:
+            if col in df.columns and col not in date_cols:
+                df[col] = format_date_column(df[col], format)
         return df
 
 
@@ -882,12 +865,13 @@ class ETLUtils:
 
     # Compares the input new dataframe with an existing dataframe and returns data that have atleast one change.
     @staticmethod
-    def get_data_with_changes(stream, new_df, snapshot_dir, group_key, unique_key, ignore_columns=[], fillna_values=None, id_columns=None, precision_columns=None, precision=2):
+    def get_data_with_changes(stream, new_df, snapshot_dir, group_key, unique_key, ignore_columns=[], fillna_values=None, id_columns=None, precision_columns=None, precision=2, date_columns=None):
         checkpoint = datetime.datetime.utcnow()
 
         new_df = new_df.drop_duplicates(subset=unique_key, keep='first')
 
-        new_df = ETLUtils.format_dates(new_df)
+        # date_columns: the tap's own date columns, on top of the stream's standard ones.
+        new_df = ETLUtils.format_dates(new_df, date_columns=date_columns_for(stream, date_columns))
 
         changed_data = None
         unchanged_data = None
