@@ -8,7 +8,7 @@ from datetime import timedelta
 from contextlib import suppress
 
 from pandas.api.types import is_datetime64_any_dtype as is_datetime
-from etlutils.date_columns import date_columns_for, format_date_column, format_date_objects
+from etlutils.date_format import format_date_column, format_date_objects
 from dateutil.relativedelta import relativedelta
 
 import ast
@@ -876,8 +876,9 @@ class ETLUtils:
 
         new_df = new_df.drop_duplicates(subset=unique_key, keep='first')
 
-        # date_columns: the tap's own date columns, on top of the stream's standard ones.
-        new_df = ETLUtils.format_dates(new_df, date_columns=date_columns_for(stream, date_columns))
+        # date_columns: every date column of this stream, from the caller. Without it only datetime
+        # columns and date objects are formatted; text is never guessed to be a date.
+        new_df = ETLUtils.format_dates(new_df, date_columns=date_columns)
 
         changed_data = None
         unchanged_data = None
