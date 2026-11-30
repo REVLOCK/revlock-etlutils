@@ -15,7 +15,7 @@ import pandas as pd
 STANDARD_DATE_COLUMNS = {
     'RLOrderDetails': ('Order Start Date', 'Service Start Date', 'Service End Date', 'Transaction Date',
                        'Contract Start Date', 'Contract End Date', 'Min Service Start Date',
-                       'Max Service End Date', 'Modification Date'),
+                       'Max Service End Date', 'Modification Date', 'Billing Start Date', 'Billing End Date'),
     'RLBillingSchedule': ('Billing Date', 'Contract Date'),
     'RLTax': ('Billing Date',),
     'RLProducts': ('Service Start Date', 'Service End Date', 'Contract Start Date', 'Contract End Date'),
@@ -41,6 +41,19 @@ def format_date_column(series, format='%Y-%m-%d'):
         is_iso = series.str.fullmatch(ISO_DATE.pattern, na=False)
         return series.where(~is_iso, series.str[:10])
     return series.map(lambda value: format_date_value(value, format))
+
+
+def format_date_objects(series, format='%Y-%m-%d'):
+    """Format the date objects in a column that is not a known date column, and leave its text alone.
+    A concat of datetime rows with snapshot text leaves Timestamps in an object column; without this
+    they would be written with a time ('2024-01-01 00:00:00'). Text is never parsed here, so a name or
+    ID is never changed."""
+    if not pd.api.types.is_object_dtype(series):
+        return series
+    if pd.api.types.infer_dtype(series, skipna=True) not in ('datetime', 'datetime64', 'date', 'mixed'):
+        return series
+    return series.map(lambda value: format_date_value(value, format)
+                      if isinstance(value, (datetime.datetime, datetime.date)) else value)
 
 
 def format_date_value(value, format='%Y-%m-%d'):

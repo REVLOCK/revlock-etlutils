@@ -8,7 +8,7 @@ from datetime import timedelta
 from contextlib import suppress
 
 from pandas.api.types import is_datetime64_any_dtype as is_datetime
-from etlutils.date_columns import date_columns_for, format_date_column
+from etlutils.date_columns import date_columns_for, format_date_column, format_date_objects
 from dateutil.relativedelta import relativedelta
 
 import ast
@@ -379,9 +379,15 @@ class ETLUtils:
         # Known date columns held as text: format each value on its own and keep any value that is
         # not an ISO date. Never guess date columns from the data: the guess blanked whole name and
         # ID columns when their first value looked like a date (ECSAPP-161389).
-        for col in date_columns or []:
-            if col in df.columns and col not in date_cols:
-                df[col] = format_date_column(df[col], format)
+        listed = [col for col in date_columns or [] if col in df.columns and col not in date_cols]
+        for col in listed:
+            df[col] = format_date_column(df[col], format)
+        # Any other column: format only date objects (left by a concat with snapshot text), never text.
+        for col in df.columns:
+            if col not in date_cols and col not in listed:
+                formatted = format_date_objects(df[col], format)
+                if formatted is not df[col]:
+                    df[col] = formatted
         return df
 
 
