@@ -32,6 +32,20 @@ def date_columns_for(stream, extra_columns=None):
     return list(dict.fromkeys([*STANDARD_DATE_COLUMNS.get(stream, ()), *(extra_columns or [])]))
 
 
+def custom_date_columns(custom_fields, output_type=None):
+    """Output names of the custom fields typed date or datetime. With output_type ('OrderDetails' or
+    'Tax'), only fields whose target is None, that output or 'All' are returned, as in Chargebee's
+    populate_selected_custom_fields."""
+    columns = []
+    for field in (custom_fields or {}).values():
+        if not isinstance(field, dict) or field.get('type') not in ('date', 'datetime') or not field.get('name'):
+            continue
+        target = field.get('target')
+        if output_type is None or target is None or output_type in target or 'All' in target:
+            columns.append(field['name'])
+    return columns
+
+
 def format_date_column(series, format='%Y-%m-%d'):
     """format_date_value on every value of a column that is not a datetime column."""
     if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
@@ -50,7 +64,8 @@ def format_date_objects(series, format='%Y-%m-%d'):
     ID is never changed."""
     if not pd.api.types.is_object_dtype(series):
         return series
-    if pd.api.types.infer_dtype(series, skipna=True) not in ('datetime', 'datetime64', 'date', 'mixed'):
+    if pd.api.types.infer_dtype(series, skipna=True) not in ('datetime', 'datetime64', 'date', 'mixed',
+                                                              'mixed-integer'):
         return series
     return series.map(lambda value: format_date_value(value, format)
                       if isinstance(value, (datetime.datetime, datetime.date)) else value)
